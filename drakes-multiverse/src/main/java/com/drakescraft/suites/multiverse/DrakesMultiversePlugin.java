@@ -63,11 +63,12 @@ public class DrakesMultiversePlugin extends MultiverseNets {
         }
         own.setExecutor((sender, command, label, args) -> {
             org.bukkit.command.Command target = getServer().getCommandMap().getCommand("multiversenets:mvnets");
-            return target != null && target.execute(sender, label, args);
+            // Etiqueta fija: "drakesmultiverse:mvnets" no debe salir en los mensajes de uso del standalone.
+            return target != null && target.execute(sender, "mvnets", args);
         });
         own.setTabCompleter((sender, command, alias, args) -> {
             org.bukkit.command.Command target = getServer().getCommandMap().getCommand("multiversenets:mvnets");
-            return target == null ? java.util.List.of() : target.tabComplete(sender, alias, args);
+            return target == null ? java.util.List.of() : target.tabComplete(sender, "mvnets", args);
         });
     }
 

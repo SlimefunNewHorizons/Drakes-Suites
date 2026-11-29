@@ -27,14 +27,27 @@ class StandaloneCommandDelegationTest {
     }
 
     @Test
+    void withoutStandaloneTheEmbeddedEngineOwnsTheCommand() {
+        ServerMock server = MockBukkit.mock();
+        MockBukkit.load(DrakesMultiversePlugin.class);
+
+        org.bukkit.command.PluginCommand own = (org.bukkit.command.PluginCommand)
+                server.getCommandMap().getCommand("drakesmultiverse:mvnets");
+        assertTrue(own.getExecutor() instanceof com.chagui68.multiversenets.command.MvnetsCommand);
+        assertTrue(server.dispatchCommand(server.getConsoleSender(), "mvnets help"));
+    }
+
+    @Test
     void suiteCommandRunsTheStandaloneCommand() {
         ServerMock server = MockBukkit.mock();
         MockBukkit.createMockPlugin("MultiverseNets");
         AtomicReference<String[]> ran = new AtomicReference<>();
+        AtomicReference<String> usedLabel = new AtomicReference<>();
         Command standalone = new Command("mvnets") {
             @Override
             public boolean execute(CommandSender sender, String label, String[] args) {
                 ran.set(args);
+                usedLabel.set(label);
                 return true;
             }
 
@@ -49,6 +62,7 @@ class StandaloneCommandDelegationTest {
 
         assertTrue(server.dispatchCommand(server.getConsoleSender(), "drakesmultiverse:mvnets info"));
         assertArrayEquals(new String[]{"info"}, ran.get());
+        assertEquals("mvnets", usedLabel.get());
         assertEquals(List.of("info", "devices"),
                 server.getCommandMap().getCommand("drakesmultiverse:mvnets")
                         .tabComplete(server.getConsoleSender(), "mvnets", new String[]{""}));
