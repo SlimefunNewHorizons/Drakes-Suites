@@ -28,6 +28,7 @@ public class DrakesMultiversePlugin extends MultiverseNets {
         // Solo inicializar el motor embebido de MultiverseNets si el plugin standalone NO está instalado
         if (isStandaloneMultiverseNetsPresent()) {
             this.embeddedNetsActive = false;
+            delegateCommandToStandalone();
             getLogger().info("[DrakesMultiverse] Plugin standalone MultiverseNets detectado; cediendo listeners, ticker y almacenamiento al plugin dedicado.");
         } else {
             super.onEnable();
@@ -48,6 +49,26 @@ public class DrakesMultiversePlugin extends MultiverseNets {
         }
 
         getLogger().info("§5[DrakesMultiverse] §dSuite Multiverse de Chagui68 v" + getPluginMeta().getVersion() + " inicializada con exito.");
+    }
+
+    /**
+     * El plugin.yml declara /mvnets para el motor embebido. Con el standalone instalado nadie le ponia
+     * ejecutor, asi que si esta suite se quedaba la etiqueta solo imprimia su uso. El comando del
+     * standalone se busca en cada uso: puede habilitarse despues que esta suite.
+     */
+    private void delegateCommandToStandalone() {
+        org.bukkit.command.PluginCommand own = getCommand("mvnets");
+        if (own == null) {
+            return;
+        }
+        own.setExecutor((sender, command, label, args) -> {
+            org.bukkit.command.Command target = getServer().getCommandMap().getCommand("multiversenets:mvnets");
+            return target != null && target.execute(sender, label, args);
+        });
+        own.setTabCompleter((sender, command, alias, args) -> {
+            org.bukkit.command.Command target = getServer().getCommandMap().getCommand("multiversenets:mvnets");
+            return target == null ? java.util.List.of() : target.tabComplete(sender, alias, args);
+        });
     }
 
     @Override
