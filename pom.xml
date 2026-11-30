@@ -36,7 +36,7 @@
         <mc.version>26.2</mc.version>
         <purpur.version>26.2.build.+</purpur.version>
         <paper.version>1.21.11-R0.1-SNAPSHOT</paper.version>
-        <slimefun.version>RC-37</slimefun.version>
+        <slimefun.version>11.0-Universal-26.x-SNAPSHOT</slimefun.version>
         <dough.version>1.2.0</dough.version>
         <sefilib.version>0.3.1-Universal-26.x-SNAPSHOT</sefilib.version>
         <infinitylib.version>1.3.11-UNIVERSAL-26x-LOCAL</infinitylib.version>
@@ -70,7 +70,7 @@
         </repository>
         <repository>
             <id>bentoboxworld</id>
-            <url>https://repo.codemc.org/repository/bentoboxworld/</url>
+            <url>https://repo.codemc.io/repository/bentoboxworld/</url>
         </repository>
     </repositories>
 
@@ -89,8 +89,8 @@
                 <scope>provided</scope>
             </dependency>
             <dependency>
-                <groupId>com.github.Slimefun</groupId>
-                <artifactId>Slimefun4</artifactId>
+                <groupId>com.github.drakescraft_labs</groupId>
+                <artifactId>slimefun-core</artifactId>
                 <version>${slimefun.version}</version>
                 <scope>provided</scope>
             </dependency>
