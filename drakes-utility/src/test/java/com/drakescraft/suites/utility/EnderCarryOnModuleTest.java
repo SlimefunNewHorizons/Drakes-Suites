@@ -138,4 +138,80 @@ class EnderCarryOnModuleTest {
             return entityFactory != null ? entityFactory : super.getEntityFactory();
         }
     }
+
+    @Test
+    @DisplayName("EnderCarryOn rejects left-click, custom PDC containers, and chests currently viewed by another player")
+    void testCarrySafetyGuards() {
+        WorldMock world = server.addSimpleWorld("carry_safety_world");
+        var playerA = server.addPlayer("CarryPlayerA");
+        var playerB = server.addPlayer("CarryPlayerB");
+        playerB.setSneaking(true);
+
+        Block chestBlock = world.getBlockAt(10, 64, 10);
+        chestBlock.setType(Material.CHEST);
+
+        // 1. Left-click must NOT be a valid carry attempt
+        var leftClick = new org.bukkit.event.player.PlayerInteractEvent(
+                playerB,
+                org.bukkit.event.block.Action.LEFT_CLICK_BLOCK,
+                new ItemStack(Material.AIR),
+                chestBlock,
+                org.bukkit.block.BlockFace.UP,
+                org.bukkit.inventory.EquipmentSlot.HAND
+        );
+        assertFalse(CarryHelper.isValidCarryAttempt(leftClick, plugin),
+                "LEFT_CLICK_BLOCK nunca debe recoger un cofre");
+
+        // 2. Chest with an active viewer must NOT be safe to carry (prevents 2-player dupe)
+        org.bukkit.block.Chest chestState = (org.bukkit.block.Chest) chestBlock.getState();
+        playerA.openInventory(chestState.getInventory());
+        assertFalse(CarryHelper.isSafeContainerToCarry(chestBlock),
+                "Un cofre con jugadores viéndolo no debe poder recogerse");
+        playerA.closeInventory();
+        assertTrue(CarryHelper.isSafeContainerToCarry(chestBlock));
+
+        // 3. TileState with custom PDC keys must NOT be carried
+        chestState = (org.bukkit.block.Chest) chestBlock.getState();
+        chestState.getPersistentDataContainer().set(
+                new org.bukkit.NamespacedKey(plugin, "custom_tag"),
+                PersistentDataType.STRING,
+                "protected"
+        );
+        chestState.update();
+        assertTrue(CarryHelper.isSlimefunOrCustomTileBlock(chestBlock),
+                "Un bloque con PDC personalizado debe ser rechazado por CarryHelper");
+    }
+
+    @Test
+    @DisplayName("Picking up a chest clears live block inventory before removal to prevent drop+carry duplication")
+    void testCarryClearsLiveContainerBeforeAirRemoval() {
+        WorldMock world = server.addSimpleWorld("carry_nodup_world");
+        var player = server.addPlayer("CarryNoDupPlayer");
+        player.setSneaking(true);
+        player.getInventory().setItemInMainHand(new ItemStack(Material.AIR));
+
+        Block chestBlock = world.getBlockAt(20, 64, 20);
+        chestBlock.setType(Material.CHEST);
+        org.bukkit.block.Chest chestState = (org.bukkit.block.Chest) chestBlock.getState();
+        chestState.getInventory().setItem(0, new ItemStack(Material.DIAMOND, 16));
+        chestState.update();
+
+        var rightClick = new org.bukkit.event.player.PlayerInteractEvent(
+                player,
+                org.bukkit.event.block.Action.RIGHT_CLICK_BLOCK,
+                new ItemStack(Material.AIR),
+                chestBlock,
+                org.bukkit.block.BlockFace.UP,
+                org.bukkit.inventory.EquipmentSlot.HAND
+        );
+        module.onPlayerInteract(rightClick);
+
+        assertTrue(rightClick.isCancelled(), "Carry pickup must cancel the interact event");
+        assertEquals(Material.AIR, chestBlock.getType(), "Original chest block must be replaced with AIR");
+        assertTrue(chestState.getInventory().isEmpty(),
+                "Live container inventory must be cleared before setType(AIR) so vanilla does not drop a duplicate copy");
+
+        ItemStack held = player.getInventory().getItemInMainHand();
+        assertTrue(EnderCarryOnModule.isCarriedItem(held), "Player must hold the carried chest item");
+    }
 }

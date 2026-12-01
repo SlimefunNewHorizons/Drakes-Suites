@@ -5,6 +5,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
+import org.bukkit.block.Container;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntitySnapshot;
 import org.bukkit.entity.Player;
@@ -92,9 +93,12 @@ public class EnderCarryOnModule extends AbstractSuiteModule implements Listener 
             Block clickedBlock = event.getClickedBlock();
             if (clickedBlock != null) {
                 ItemStack carryBlock = CarryHelper.getCarryBlock(clickedBlock);
+                if (clickedBlock.getState() instanceof Container liveContainer) {
+                    liveContainer.getInventory().clear();
+                }
                 int selectedSlot = player.getInventory().getHeldItemSlot();
                 player.getInventory().setItem(selectedSlot, carryBlock);
-                clickedBlock.setType(Material.AIR);
+                clickedBlock.setType(Material.AIR, false);
                 event.setCancelled(true);
             }
         }
@@ -127,7 +131,12 @@ public class EnderCarryOnModule extends AbstractSuiteModule implements Listener 
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onInventoryClick(InventoryClickEvent event) {
-        if (isCarriedItem(event.getCurrentItem())) {
+        if (isCarriedItem(event.getCurrentItem()) || isCarriedItem(event.getCursor())) {
+            event.setCancelled(true);
+            return;
+        }
+        int hotbar = event.getHotbarButton();
+        if (hotbar >= 0 && isCarriedItem(event.getWhoClicked().getInventory().getItem(hotbar))) {
             event.setCancelled(true);
         }
     }

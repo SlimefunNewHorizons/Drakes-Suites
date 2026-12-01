@@ -36,8 +36,8 @@
             <scope>provided</scope>
         </dependency>
         <dependency>
-            <groupId>com.github.Slimefun</groupId>
-            <artifactId>Slimefun4</artifactId>
+            <groupId>com.github.drakescraft_labs</groupId>
+            <artifactId>slimefun-core</artifactId>
             <scope>provided</scope>
         </dependency>
         <dependency>
@@ -48,11 +48,6 @@
         <dependency>
             <groupId>com.github.drakescraft_labs</groupId>
             <artifactId>ExtraGear-drake</artifactId>
-            <scope>compile</scope>
-        </dependency>
-        <dependency>
-            <groupId>com.github.drakescraft_labs</groupId>
-            <artifactId>SlimefunLuckyBlocks-drake</artifactId>
             <scope>compile</scope>
         </dependency>
         <dependency>

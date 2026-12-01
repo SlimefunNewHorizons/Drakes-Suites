@@ -34,14 +34,14 @@ El motor de logística digital y almacenamiento masivo creado por Chagui68, comp
 
 ## 💻 Comandos y Permisos
 
-| Comando | Alias | Permiso | Descripción |
-| :--- | :--- | :--- | :--- |
-| `/mvnets help` | `/mvn` | `multiversenets.use` | Muestra el menú de ayuda de redes |
-| `/mvnets info` | `/mvn info` | `multiversenets.use` | Diagnóstico de red vinculada al jugador |
-| `/mvnets devices` | `/mvn devices` | `multiversenets.use` | Catálogo interactivo de dispositivos disponibles |
-| `/mvnets give <dispositivo>` | `/mvn give` | `multiversenets.admin` | Otorga dispositivos de red (Solo Staff) |
-| `/mvnets doctor` | `/mvn doctor` | `multiversenets.admin` | Inspección profunda de integridad de redes |
-| `/mvnets stats` | `/mvn stats` | `multiversenets.admin` | Estadísticas globales de transferencia y memoria |
+| Comando | Permiso | Descripción |
+| :--- | :--- | :--- |
+| `/mvnets help` | `multiversenets.use` | Muestra el menú de ayuda de redes |
+| `/mvnets info` | `multiversenets.use` | Diagnóstico de red vinculada al jugador |
+| `/mvnets devices` | `multiversenets.use` | Catálogo interactivo de dispositivos disponibles |
+| `/mvnets give <dispositivo>` | `multiversenets.admin` | Otorga dispositivos de red (Solo Staff) |
+| `/mvnets doctor` | `multiversenets.admin` | Inspección profunda de integridad de redes |
+| `/mvnets stats` | `multiversenets.admin` | Estadísticas globales de transferencia y memoria |
 
 ---
 

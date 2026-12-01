@@ -12,7 +12,6 @@ commands:
   mvnets:
     description: Comando principal de MultiverseNets.
     usage: /mvnets [help|info|devices|give|doctor|stats|reload]
-    aliases: [mvn]
     permission: multiversenets.use
 
 permissions:
@@ -22,5 +21,7 @@ permissions:
   multiversenets.admin:
     description: Acceso a administracion de redes (give, doctor, stats, reload).
     default: op
+    # Igual que en el standalone: si esta suite carga primero, su definicion es la que queda.
     children:
       multiversenets.use: true
+      multiversenets.protection.bypass: true

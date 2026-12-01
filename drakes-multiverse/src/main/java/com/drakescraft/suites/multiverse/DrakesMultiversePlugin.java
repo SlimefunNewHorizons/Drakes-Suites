@@ -16,11 +16,24 @@ import com.drakescraft.suites.core.module.SuiteModuleManager;
 public class DrakesMultiversePlugin extends MultiverseNets {
 
     private SuiteModuleManager moduleManager;
+    private boolean embeddedNetsActive;
+
+    static boolean isStandaloneMultiverseNetsPresent() {
+        return org.bukkit.Bukkit.getPluginManager() != null
+                && org.bukkit.Bukkit.getPluginManager().getPlugin("MultiverseNets") != null;
+    }
 
     @Override
     public void onEnable() {
-        // Inicializar motor soberano de redes digitales de Chagui68
-        super.onEnable();
+        // Solo inicializar el motor embebido de MultiverseNets si el plugin standalone NO está instalado
+        if (isStandaloneMultiverseNetsPresent()) {
+            this.embeddedNetsActive = false;
+            delegateCommandToStandalone();
+            getLogger().info("[DrakesMultiverse] Plugin standalone MultiverseNets detectado; cediendo listeners, ticker y almacenamiento al plugin dedicado.");
+        } else {
+            super.onEnable();
+            this.embeddedNetsActive = true;
+        }
 
         this.moduleManager = new SuiteModuleManager(this);
 
@@ -38,6 +51,27 @@ public class DrakesMultiversePlugin extends MultiverseNets {
         getLogger().info("§5[DrakesMultiverse] §dSuite Multiverse de Chagui68 v" + getPluginMeta().getVersion() + " inicializada con exito.");
     }
 
+    /**
+     * El plugin.yml declara /mvnets para el motor embebido. Con el standalone instalado nadie le ponia
+     * ejecutor, asi que si esta suite se quedaba la etiqueta solo imprimia su uso. El comando del
+     * standalone se busca en cada uso: puede habilitarse despues que esta suite.
+     */
+    private void delegateCommandToStandalone() {
+        org.bukkit.command.PluginCommand own = getCommand("mvnets");
+        if (own == null) {
+            return;
+        }
+        own.setExecutor((sender, command, label, args) -> {
+            org.bukkit.command.Command target = getServer().getCommandMap().getCommand("multiversenets:mvnets");
+            // Etiqueta fija: "drakesmultiverse:mvnets" no debe salir en los mensajes de uso del standalone.
+            return target != null && target.execute(sender, "mvnets", args);
+        });
+        own.setTabCompleter((sender, command, alias, args) -> {
+            org.bukkit.command.Command target = getServer().getCommandMap().getCommand("multiversenets:mvnets");
+            return target == null ? java.util.List.of() : target.tabComplete(sender, "mvnets", args);
+        });
+    }
+
     @Override
     public void onDisable() {
         if (moduleManager != null) {
@@ -47,7 +81,10 @@ public class DrakesMultiversePlugin extends MultiverseNets {
         if (core != null && core.getSuiteRegistry() != null) {
             core.getSuiteRegistry().unregisterSuite("multiverse");
         }
-        super.onDisable();
+        if (embeddedNetsActive) {
+            super.onDisable();
+            embeddedNetsActive = false;
+        }
         getLogger().info("[DrakesMultiverse] Suite de Chagui68 deshabilitada limpiamente.");
     }
 
