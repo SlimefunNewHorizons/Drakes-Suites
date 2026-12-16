@@ -20,7 +20,7 @@ public final class ModeResolver {
         if (w.equals("world") || w.equals("overworld")
                 || w.equals("world_nether") || w.equals("the_nether")
                 || w.equals("world_the_end") || w.equals("the_end")
-                || w.equals("dimensionalhome") || w.equals("smallspace")
+                || w.equals("dimensionalhome") || w.equals("smallspace") || w.equals("mvgam_casino")
                 || w.startsWith("galactifun_") || w.startsWith("world_galactifun_")) return "survival";
         return w;
     }
