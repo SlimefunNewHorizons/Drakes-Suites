@@ -2,17 +2,20 @@ package com.drakescraft.suites.core.world;
 
 import com.drakescraft.suites.core.pdc.SuiteItemPdcBridge;
 import net.kyori.adventure.text.minimessage.MiniMessage;
+import org.bukkit.World;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.entity.EntityPickupItemEvent;
+import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.ItemStack;
 
 /**
- * Listener que intercepta eventos de colocación e interacción con ítems de Slimefun
- * en mundos donde Slimefun está estrictamente deshabilitado (ej: Survival Clásico).
+ * Blocks placing, using, picking up, or moving Slimefun items in worlds where
+ * Slimefun is strictly disabled (e.g. Survival Clasico, Towny).
  */
 public class SlimefunWorldRestrictionListener implements Listener {
 
@@ -22,14 +25,13 @@ public class SlimefunWorldRestrictionListener implements Listener {
         this.filter = filter;
     }
 
+    private boolean isBlockedSlimefun(World world, ItemStack item) {
+        return world != null && !filter.isSlimefunAllowed(world) && SuiteItemPdcBridge.isSlimefunItem(item);
+    }
+
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
     public void onBlockPlace(BlockPlaceEvent event) {
-        if (filter.isSlimefunAllowed(event.getBlock().getWorld())) {
-            return;
-        }
-
-        ItemStack item = event.getItemInHand();
-        if (SuiteItemPdcBridge.isSlimefunItem(item)) {
+        if (isBlockedSlimefun(event.getBlock().getWorld(), event.getItemInHand())) {
             event.setCancelled(true);
             notifyPlayer(event.getPlayer());
         }
@@ -38,12 +40,29 @@ public class SlimefunWorldRestrictionListener implements Listener {
     @EventHandler(priority = EventPriority.LOWEST)
     public void onPlayerInteract(PlayerInteractEvent event) {
         Player player = event.getPlayer();
-        if (filter.isSlimefunAllowed(player.getWorld())) {
+        if (isBlockedSlimefun(player.getWorld(), event.getItem())) {
+            event.setCancelled(true);
+            notifyPlayer(player);
+        }
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
+    public void onEntityPickupItem(EntityPickupItemEvent event) {
+        if (!(event.getEntity() instanceof Player player)) {
             return;
         }
+        if (isBlockedSlimefun(player.getWorld(), event.getItem().getItemStack())) {
+            event.setCancelled(true);
+        }
+    }
 
-        ItemStack item = event.getItem();
-        if (SuiteItemPdcBridge.isSlimefunItem(item)) {
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
+    public void onInventoryClick(InventoryClickEvent event) {
+        if (!(event.getWhoClicked() instanceof Player player)) {
+            return;
+        }
+        if (isBlockedSlimefun(player.getWorld(), event.getCurrentItem())
+                || isBlockedSlimefun(player.getWorld(), event.getCursor())) {
             event.setCancelled(true);
             notifyPlayer(player);
         }
