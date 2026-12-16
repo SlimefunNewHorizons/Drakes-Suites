@@ -44,6 +44,9 @@ public class DrakesCorePlugin extends JavaPlugin {
         this.commandGate.reload(getConfig());
         getServer().getPluginManager().registerEvents(this.commandGate, this);
 
+        // 5. Gate Towny-scoped custom recipes to Towny worlds
+        getServer().getPluginManager().registerEvents(new com.drakescraft.suites.core.world.TownyRecipeGate(), this);
+
         this.suiteRegistry = new SuiteRegistry();
 
         this.tickerEngine = new SuiteTickerEngine(this);
