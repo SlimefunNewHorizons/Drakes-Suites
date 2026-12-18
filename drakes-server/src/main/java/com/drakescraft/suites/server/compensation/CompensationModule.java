@@ -45,7 +45,7 @@ import java.util.logging.Level;
 /**
  * Módulo de Cofre de Devoluciones por Bug (/devolucion + /reclamar).
  * Permite entregar ítems Slimefun/vanilla a jugadores offline u online con
- * protección anti-dupe y bloqueo de modalidades no-Survival (ej. Laboratorio).
+ * protección anti-dupe y bloqueo de modalidades no-Survival (ej. Creative).
  */
 public final class CompensationModule implements CommandExecutor, TabCompleter, Listener {
 

@@ -70,28 +70,6 @@ class CommandModalityGateTest {
         assertTrue(event.isCancelled(), command + " in " + worldName);
     }
 
-    @ParameterizedTest
-    @CsvSource({"/lobby", "/hub", "/l", "/survival", "/clasico", "/island", "/ob", "/onechunk", "/menu", "/modalidades"})
-    void testLaboratoryExitCommandsAllowed(String command) {
-        WorldMock world = server.addSimpleWorld("laboratorio");
-        PlayerMock player = server.addPlayer();
-        player.teleport(world.getSpawnLocation());
-        PlayerCommandPreprocessEvent event = new PlayerCommandPreprocessEvent(player, command);
-        server.getPluginManager().callEvent(event);
-        assertFalse(event.isCancelled(), "Exit command must be allowed in laboratorio: " + command);
-    }
-
-    @ParameterizedTest
-    @CsvSource({"/sf cheat STONE", "/slimefun:sf give DIAMOND"})
-    void testLaboratorySubcommandRestrictions(String command) {
-        WorldMock world = server.addSimpleWorld("laboratorio");
-        PlayerMock player = server.addPlayer();
-        player.teleport(world.getSpawnLocation());
-        PlayerCommandPreprocessEvent event = new PlayerCommandPreprocessEvent(player, command);
-        server.getPluginManager().callEvent(event);
-        assertTrue(event.isCancelled(), command);
-    }
-
     @Test
     @DisplayName("Comando /is es bloqueado en world_oneblock y sugiere /ob")
     void testIsBlockedInOneBlock() {
@@ -132,47 +110,27 @@ class CommandModalityGateTest {
         assertTrue(event.isCancelled(), "Comando /slimefun:sf con prefijo de plugin debe ser cancelado");
     }
 
-    @Test
-    @DisplayName("En Laboratorio los comandos de economía, subastas y bóvedas son bloqueados")
-    void testLaboratorioEconomyCommandsBlocked() {
-        WorldMock labWorld = server.addSimpleWorld("laboratorio");
+    @ParameterizedTest
+    @CsvSource({"towny_world,/ps", "towny_world_nether,/pstone", "towny_world_the_end,/tiendaprot", "towny_world,/sf", "towny_dev,/slimefun:sf"})
+    @DisplayName("Protection Stones and Slimefun commands are blocked in the Towny worlds")
+    void testTownyBlockedCommands(String worldName, String command) {
+        WorldMock world = server.addSimpleWorld(worldName);
         PlayerMock player = server.addPlayer();
-        player.teleport(labWorld.getSpawnLocation());
-
-        PlayerCommandPreprocessEvent eventShop = new PlayerCommandPreprocessEvent(player, "/shop");
-        server.getPluginManager().callEvent(eventShop);
-        assertTrue(eventShop.isCancelled(), "/shop debe estar bloqueado en Laboratorio");
-
-        PlayerCommandPreprocessEvent eventPay = new PlayerCommandPreprocessEvent(player, "/essentials:pay fulano 100");
-        server.getPluginManager().callEvent(eventPay);
-        assertTrue(eventPay.isCancelled(), "/essentials:pay debe estar bloqueado en Laboratorio");
-
-        PlayerCommandPreprocessEvent eventAh = new PlayerCommandPreprocessEvent(player, "/ah");
-        server.getPluginManager().callEvent(eventAh);
-        assertTrue(eventAh.isCancelled(), "/ah debe estar bloqueado en Laboratorio");
-
-        PlayerCommandPreprocessEvent eventPv = new PlayerCommandPreprocessEvent(player, "/pv 1");
-        server.getPluginManager().callEvent(eventPv);
-        assertTrue(eventPv.isCancelled(), "/pv debe estar bloqueado en Laboratorio");
+        player.teleport(world.getSpawnLocation());
+        PlayerCommandPreprocessEvent event = new PlayerCommandPreprocessEvent(player, command);
+        server.getPluginManager().callEvent(event);
+        assertTrue(event.isCancelled(), command + " in " + worldName);
     }
 
-    @Test
-    @DisplayName("En Laboratorio los comandos permitidos en lista blanca pasan y comandos no autorizados son bloqueados")
-    void testLaboratorioWhitelistMode() {
-        WorldMock labWorld = server.addSimpleWorld("laboratorio");
+    @ParameterizedTest
+    @CsvSource({"/t new Foo", "/t claim", "/plot claim", "/rtp"})
+    @DisplayName("Towny commands stay available in towny_world")
+    void testTownyAllowedCommands(String command) {
+        WorldMock world = server.addSimpleWorld("towny_world");
         PlayerMock player = server.addPlayer();
-        player.teleport(labWorld.getSpawnLocation());
-
-        PlayerCommandPreprocessEvent eventPlot = new PlayerCommandPreprocessEvent(player, "/plot auto");
-        server.getPluginManager().callEvent(eventPlot);
-        assertFalse(eventPlot.isCancelled(), "/plot auto debe estar permitido por lista blanca");
-
-        PlayerCommandPreprocessEvent eventSpawn = new PlayerCommandPreprocessEvent(player, "/spawn");
-        server.getPluginManager().callEvent(eventSpawn);
-        assertFalse(eventSpawn.isCancelled(), "/spawn debe estar permitido por lista blanca");
-
-        PlayerCommandPreprocessEvent eventUnknown = new PlayerCommandPreprocessEvent(player, "/randomunknowncommand");
-        server.getPluginManager().callEvent(eventUnknown);
-        assertTrue(eventUnknown.isCancelled(), "Comando no autorizado debe ser cancelado por modo lista blanca");
+        player.teleport(world.getSpawnLocation());
+        PlayerCommandPreprocessEvent event = new PlayerCommandPreprocessEvent(player, command);
+        server.getPluginManager().callEvent(event);
+        assertFalse(event.isCancelled(), command);
     }
 }

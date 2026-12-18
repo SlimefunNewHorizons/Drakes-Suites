@@ -44,7 +44,7 @@ public class CommandGateProbe extends JavaPlugin {
                 {"oneblock_world_the_end", "/is"}, {"world_oneblock", "/is"},
                 {"bskyblock_world", "/ob"}, {"bskyblock_world_nether", "/oneblock:ob"},
                 {"bskyblock_world_the_end", "/ob"}, {"world_skyblock", "/ob"},
-                {"laboratorio", "/sf cheat STONE"}, {"laboratorio", "/slimefun:sf give DIAMOND"}
+                {"towny_world", "/ps"}, {"towny_world_nether", "/sf"}
         };
         AtomicBoolean bypass = new AtomicBoolean();
         for (String[] test : cases) {
@@ -55,8 +55,8 @@ public class CommandGateProbe extends JavaPlugin {
             bypass.set(false);
         }
         checkEvent(playerIn("world", bypass), "/sf guide", false);
-        checkEvent(playerIn("laboratorio", bypass), "/sf guide", false);
-        checkEvent(playerIn("laboratorio", bypass), "/sf giveaway", false);
+        checkEvent(playerIn("towny_world", bypass), "/t new Test", false);
+        checkEvent(playerIn("towny_world", bypass), "/ps", true);
         gate.setEnabled(false);
         checkEvent(playerIn("clasico", bypass), "/sf", false);
         gate.setEnabled(true);

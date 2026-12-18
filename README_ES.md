@@ -224,11 +224,11 @@ DrakesPurpur y StarSuites soportan 6 modalidades canonicas:
 | Clave de Modalidad | Nombre de Modalidad | Slimefun Habilitado? | Descripcion e Infraestructura |
 | :--- | :--- | :--- | :--- |
 | `survival_sf` | Survival Slimefun | SI | Supervivencia tecnica principal con todas las suites de StarSuites activas. |
-| `survival_clasico`| Survival Clasico | NO (VANILLA PURO) | **La UNICA modalidad donde Slimefun esta completamente desactivado.** Supervivencia vanilla pura. |
+| `survival_clasico`| Survival Clasico | NO (VANILLA PURO) | **Slimefun esta completamente desactivado aqui (y en Towny).** Supervivencia vanilla pura. |
 | `oneblock` | OneBlock | SI | Progresion sobre bloque infinito regenerativo con BentoBox y maquinas tecnicas. |
 | `onechunk` | OneChunk | SI | Automatizacion tecnica extrema confinada a los limites de un unico chunk. |
 | `skyblock` | SkyBlock | SI | Supervivencia clasica en el vacio BSkyBlock impulsada por StarSuites. |
-| `lab` | Laboratorio | SI | Entorno de pruebas tecnicas con reinicio periodico de mapa para pruebas de estres. |
+| `towny` | Towny | NO | Modalidad de construccion de pueblos en su propio mundo: pueblos, naciones y reclamos con Towny. Slimefun y Protection Stones estan desactivados. |
 
 ---
 

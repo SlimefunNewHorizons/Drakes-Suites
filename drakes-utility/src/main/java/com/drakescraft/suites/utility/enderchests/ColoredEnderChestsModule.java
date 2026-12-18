@@ -160,9 +160,6 @@ public class ColoredEnderChestsModule extends AbstractSuiteModule implements Lis
         if (name.startsWith("caveblock") || name.startsWith("acid")) {
             return "caveblock";
         }
-        if (name.startsWith("laboratorio") || name.startsWith("creative")) {
-            return "laboratorio";
-        }
 
         for (String suffix : new String[] { "_the_end", "_the_nether", "_nether", "_end" }) {
             if (name.endsWith(suffix)) {
