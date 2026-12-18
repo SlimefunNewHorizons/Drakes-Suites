@@ -26,7 +26,7 @@ import java.util.UUID;
 public final class CompensationStore {
 
     private static final Set<String> BLOCKED_WORLD_TOKENS = Set.of(
-        "laboratorio", "lab", "lobby", "hub", "oneblock", "skyblock", "creative", "acid", "bskyblock"
+        "lobby", "hub", "oneblock", "skyblock", "creative", "acid", "bskyblock"
     );
 
     private final Path compensationsDir;
@@ -38,7 +38,7 @@ public final class CompensationStore {
     }
 
     /**
-     * Protege contra reclamos en modalidades efímeras o aisladas (como Laboratorio).
+     * Protege contra reclamos en modalidades efímeras o aisladas (como Creative).
      */
     public static boolean isWorldAllowed(@Nullable String worldName) {
         if (worldName == null || worldName.isBlank()) {

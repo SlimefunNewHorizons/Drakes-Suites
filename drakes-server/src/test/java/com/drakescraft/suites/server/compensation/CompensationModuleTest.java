@@ -36,14 +36,13 @@ class CompensationModuleTest {
     }
 
     @Test
-    void isWorldAllowedBlocksLaboratorioAndAllowsSurvivalWorlds() {
+    void isWorldAllowedBlocksIsolatedModesAndAllowsSurvivalWorlds() {
         assertTrue(CompensationStore.isWorldAllowed("world"));
         assertTrue(CompensationStore.isWorldAllowed("world_nether"));
         assertTrue(CompensationStore.isWorldAllowed("world_the_end"));
         assertTrue(CompensationStore.isWorldAllowed("world_yggdrasil_runic"));
 
-        assertFalse(CompensationStore.isWorldAllowed("laboratorio"));
-        assertFalse(CompensationStore.isWorldAllowed("laboratorio_nether"));
+        assertFalse(CompensationStore.isWorldAllowed("creative"));
         assertFalse(CompensationStore.isWorldAllowed("lobby"));
         assertFalse(CompensationStore.isWorldAllowed("bskyblock_world"));
         assertFalse(CompensationStore.isWorldAllowed("oneblock_world"));
