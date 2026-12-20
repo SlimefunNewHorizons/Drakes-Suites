@@ -1,5 +1,8 @@
 package com.drakescraft.suites.server.compensation;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
@@ -211,6 +214,116 @@ class IrpBackupCompensationTest {
             module.onCommand(console, devCmd, "devolucion", new String[]{"irp", "dar", "CapTester", "1", "todo"});
             assertTrue(lastMessages(console).contains("Máximo 54 stacks por comando"));
             assertTrue(new CompensationStore(dataDir).loadItems(CompensationStore.keyForUuid(player.getUniqueId())).isEmpty());
+        } finally {
+            MockBukkit.unmock();
+        }
+    }
+
+    @Test
+    void jsonOutputSupportsVerDryRunDarIdempotencyAndErrors(@TempDir Path tempDir) throws Exception {
+        ServerMock server = MockBukkit.mock();
+        try {
+            JavaPlugin plugin = MockBukkit.createMockPlugin();
+            Path dataDir = tempDir.resolve("plugin-data");
+            Path backupsDir = tempDir.resolve("irp-backups");
+            CompensationModule module = new CompensationModule(plugin, dataDir, backupsDir);
+            CompensationStore store = new CompensationStore(dataDir);
+
+            PlayerMock player = server.addPlayer("Pasiente");
+            UUID playerId = player.getUniqueId();
+
+            ItemStack helmet = buildTinkerArmour(
+                plugin,
+                Material.IRON_HELMET,
+                "Reinforced Tinker Helmet",
+                "SLIME_TINKER_HELMET",
+                "Reinforced Alloy",
+                "Carbon Mesh",
+                "Steel"
+            );
+            ItemStack boots = buildTinkerArmour(
+                plugin,
+                Material.IRON_BOOTS,
+                "Reinforced Tinker Boots",
+                "SLIME_TINKER_BOOTS",
+                "Reinforced Alloy",
+                "Carbon Mesh",
+                "Reinforced Alloy"
+            );
+            player.getInventory().addItem(helmet.clone());
+
+            long ts = System.currentTimeMillis() - 90_000L;
+            writeSyntheticBackup(
+                backupsDir,
+                IrpBackupReader.BackupType.WORLD_CHANGE,
+                playerId,
+                ts,
+                "world",
+                new ItemStack[]{boots, null, null, helmet},
+                new ItemStack[]{new ItemStack(Material.DIAMOND, 4)}
+            );
+
+            ConsoleCommandSenderMock console = server.getConsoleSender();
+            Command devCmd = new Command("devolucion") {
+                @Override
+                public boolean execute(org.bukkit.command.CommandSender sender, String label, String[] args) {
+                    return true;
+                }
+            };
+
+            // 1. ver --json
+            module.onCommand(console, devCmd, "devolucion", new String[]{"irp", "ver", "Pasiente", "1", "--json"});
+            JsonObject verJson = JsonParser.parseString(lastMessages(console).trim()).getAsJsonObject();
+            assertEquals("devolucion-irp.v1", verJson.get("schema").getAsString());
+            assertTrue(verJson.get("ok").getAsBoolean());
+            assertEquals("ver", verJson.get("action").getAsString());
+            assertTrue(verJson.get("online").getAsBoolean());
+            JsonArray slots = verJson.getAsJsonArray("slots");
+            assertEquals(3, slots.size());
+            JsonArray dups = verJson.getAsJsonArray("duplicateWarnings");
+            assertEquals(1, dups.size());
+            assertEquals("A3", dups.get(0).getAsString());
+            JsonObject helmetSlot = slots.get(1).getAsJsonObject();
+            assertEquals("SLIME_TINKER_HELMET", helmetSlot.get("slimefunId").getAsString());
+            assertEquals("Reinforced Alloy/Carbon Mesh/Steel", helmetSlot.get("tinkerSummary").getAsString());
+            assertTrue(helmetSlot.get("potentialDuplicate").getAsBoolean());
+            assertFalse(helmetSlot.get("itemHash").getAsString().isBlank());
+
+            // 2. dar --dry-run --json
+            module.onCommand(console, devCmd, "devolucion", new String[]{"irp", "dar", "Pasiente", "1", "A0,A3", "Ticket", "#760", "--dry-run", "--json"});
+            JsonObject dryJson = JsonParser.parseString(lastMessages(console).trim()).getAsJsonObject();
+            assertTrue(dryJson.get("ok").getAsBoolean());
+            assertEquals("dar", dryJson.get("action").getAsString());
+            assertTrue(dryJson.get("dryRun").getAsBoolean());
+            assertEquals(0, dryJson.get("addedCount").getAsInt());
+            assertEquals(2, dryJson.getAsJsonArray("slots").size());
+            assertEquals("A3", dryJson.getAsJsonArray("duplicateWarnings").get(0).getAsString());
+            assertTrue(store.loadItems(CompensationStore.keyForUuid(playerId)).isEmpty());
+
+            // 3. dar --json (real grant)
+            module.onCommand(console, devCmd, "devolucion", new String[]{"irp", "dar", "Pasiente", "1", "A0", "Ticket", "#760", "--json"});
+            JsonObject darJson = JsonParser.parseString(lastMessages(console).trim()).getAsJsonObject();
+            assertTrue(darJson.get("ok").getAsBoolean());
+            assertFalse(darJson.get("dryRun").getAsBoolean());
+            assertEquals(1, darJson.get("addedCount").getAsInt());
+            assertEquals(1, store.loadItems(CompensationStore.keyForUuid(playerId)).size());
+
+            // 4. idempotency failure with --json
+            module.onCommand(console, devCmd, "devolucion", new String[]{"irp", "dar", "Pasiente", "1", "A0", "Repeat", "--json"});
+            JsonObject dupClaimJson = JsonParser.parseString(lastMessages(console).trim()).getAsJsonObject();
+            assertFalse(dupClaimJson.get("ok").getAsBoolean());
+            assertEquals("A0", dupClaimJson.getAsJsonArray("alreadyClaimedSlots").get(0).getAsString());
+
+            // 5. missing player and bad backup id with --json
+            module.onCommand(console, devCmd, "devolucion", new String[]{"irp", "ver", "GhostPlayer999", "1", "--json"});
+            JsonObject missingJson = JsonParser.parseString(lastMessages(console).trim()).getAsJsonObject();
+            assertFalse(missingJson.get("ok").getAsBoolean());
+            assertTrue(missingJson.get("error").getAsString().contains("No se encontró el UUID"));
+
+            module.onCommand(console, devCmd, "devolucion", new String[]{"irp", "ver", "Pasiente", "999", "--json"});
+            JsonObject badIdJson = JsonParser.parseString(lastMessages(console).trim()).getAsJsonObject();
+            assertFalse(badIdJson.get("ok").getAsBoolean());
+            assertTrue(badIdJson.get("error").getAsString().contains("No se encontró respaldo IRP"));
         } finally {
             MockBukkit.unmock();
         }

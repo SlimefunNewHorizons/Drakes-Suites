@@ -467,7 +467,7 @@ public final class IrpBackupReader {
     }
 
     @Nonnull
-    private static String extractDisplayName(@Nonnull ItemStack item) {
+    public static String extractDisplayName(@Nonnull ItemStack item) {
         ItemMeta meta = item.getItemMeta();
         if (meta != null && meta.hasDisplayName()) {
             Component comp = meta.displayName();
@@ -482,7 +482,12 @@ public final class IrpBackupReader {
     }
 
     @Nullable
-    private static String extractTinkerSummary(@Nonnull ItemStack item) {
+    public static String extractSlimefunId(@Nonnull ItemStack item) {
+        return extractPdcString(item, "slimefun_item");
+    }
+
+    @Nullable
+    public static String extractTinkerSummary(@Nonnull ItemStack item) {
         String plate = extractPdcString(item, "st_material_plate");
         String gambeson = extractPdcString(item, "st_material_gambeson");
         String links = extractPdcString(item, "st_material_links");

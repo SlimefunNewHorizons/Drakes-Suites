@@ -1,5 +1,9 @@
 package com.drakescraft.suites.server.compensation;
 
+import com.google.gson.Gson;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonNull;
+import com.google.gson.JsonObject;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
@@ -51,6 +55,8 @@ import java.util.logging.Level;
 public final class CompensationModule implements CommandExecutor, TabCompleter, Listener {
 
     private static final int CHEST_SIZE = 54;
+    private static final String IRP_JSON_SCHEMA = "devolucion-irp.v1";
+    private static final Gson GSON = new Gson();
     private static final String ADMIN_PERM = "drakes.devolucion.admin";
 
     private final JavaPlugin plugin;
@@ -420,40 +426,66 @@ public final class CompensationModule implements CommandExecutor, TabCompleter, 
         sender.sendMessage(Component.text("  /devolucion mano <jugador> [motivo]", NamedTextColor.GRAY));
         sender.sendMessage(Component.text("  /devolucion ver <jugador> | limpiar <jugador>", NamedTextColor.GRAY));
         sender.sendMessage(Component.text("  /devolucion cofre <jugador> <mundo> <x> <y> <z> <ID:CANT,...>", NamedTextColor.GRAY));
-        sender.sendMessage(Component.text("  /devolucion irp ver <jugador> <#|Xm|id>", NamedTextColor.GRAY));
-        sender.sendMessage(Component.text("  /devolucion irp dar <jugador> <#|Xm|id> <slots|armadura|todo|material:X> [motivo] [--dry-run] [--force]", NamedTextColor.GRAY));
+        sender.sendMessage(Component.text("  /devolucion irp ver <jugador> <#|Xm|id> [--json]", NamedTextColor.GRAY));
+        sender.sendMessage(Component.text("  /devolucion irp dar <jugador> <#|Xm|id> <slots|armadura|todo|material:X> [motivo] [--dry-run] [--force] [--json]", NamedTextColor.GRAY));
     }
 
     private void handleAdminIrp(@Nonnull CommandSender sender, @Nonnull String[] args) {
+        boolean jsonOutput = false;
+        for (int i = 1; i < args.length; i++) {
+            if (args[i].equalsIgnoreCase("--json")) {
+                jsonOutput = true;
+            }
+        }
+        String action = args.length >= 2 ? args[1].toLowerCase(Locale.ROOT) : "";
+        String targetName = args.length >= 3 ? args[2] : "";
+
         if (args.length < 4) {
-            sender.sendMessage(prefix().append(Component.text(
-                "Uso: /devolucion irp <ver|dar> <jugador> <#|Xm|id> [slots|armadura|todo|material:X] [motivo...] [--dry-run] [--force]",
+            sendIrpError(
+                sender,
+                jsonOutput,
+                action,
+                targetName,
+                "Uso: /devolucion irp <ver|dar> <jugador> <#|Xm|id> [slots|armadura|todo|material:X] [motivo...] [--dry-run] [--force] [--json]",
                 NamedTextColor.YELLOW
-            )));
+            );
             return;
         }
-        String action = args[1].toLowerCase(Locale.ROOT);
         if (!action.equals("ver") && !action.equals("dar")) {
-            sender.sendMessage(prefix().append(Component.text("Subcomando IRP inválido: '" + args[1] + "'. Usa 'ver' o 'dar'.", NamedTextColor.RED)));
+            sendIrpError(
+                sender,
+                jsonOutput,
+                action,
+                targetName,
+                "Subcomando IRP inválido: '" + args[1] + "'. Usa 'ver' o 'dar'.",
+                NamedTextColor.RED
+            );
             return;
         }
-        String targetName = args[2];
         String backupSelector = args[3];
         UUID targetUuid = resolveTargetUuid(targetName);
         if (targetUuid == null) {
-            sender.sendMessage(prefix().append(Component.text(
+            sendIrpError(
+                sender,
+                jsonOutput,
+                action,
+                targetName,
                 "No se encontró el UUID de '" + targetName + "' (jugador no conectado ni cacheado).",
                 NamedTextColor.RED
-            )));
+            );
             return;
         }
 
         IrpBackupReader.BackupRef ref = irpReader.resolveBackup(targetUuid, backupSelector).orElse(null);
         if (ref == null) {
-            sender.sendMessage(prefix().append(Component.text(
+            sendIrpError(
+                sender,
+                jsonOutput,
+                action,
+                targetName,
                 "No se encontró respaldo IRP para " + targetName + " con selector '" + backupSelector + "'.",
                 NamedTextColor.RED
-            )));
+            );
             return;
         }
 
@@ -461,11 +493,51 @@ public final class CompensationModule implements CommandExecutor, TabCompleter, 
         try {
             loaded = irpReader.loadBackup(ref);
         } catch (IOException ex) {
-            sender.sendMessage(prefix().append(Component.text("Error leyendo respaldo IRP: " + ex.getMessage(), NamedTextColor.RED)));
+            sendIrpError(
+                sender,
+                jsonOutput,
+                action,
+                targetName,
+                "Error leyendo respaldo IRP: " + ex.getMessage(),
+                NamedTextColor.RED
+            );
             return;
         }
 
+        Player online = Bukkit.getPlayer(targetUuid);
+        boolean isOnline = online != null && online.isOnline();
+        ItemStack[] liveContents = isOnline ? online.getInventory().getContents() : null;
+
         if (action.equals("ver")) {
+            if (jsonOutput) {
+                JsonObject root = buildIrpJsonBase("ver", true, targetName, targetUuid, isOnline, ref);
+                JsonArray slotsArr = new JsonArray();
+                JsonArray dupWarnings = new JsonArray();
+                JsonArray claimedArr = new JsonArray();
+                for (IrpBackupReader.BackupSlot slot : loaded.slots()) {
+                    String claimKey = ref.backupId() + "|" + slot.slotId() + "|" + slot.itemHash();
+                    boolean claimed;
+                    try {
+                        claimed = store.hasIrpClaim(claimKey);
+                    } catch (IOException ex) {
+                        sendIrpError(sender, true, "ver", targetName, "Error verificando auditoría IRP: " + ex.getMessage(), NamedTextColor.RED);
+                        return;
+                    }
+                    boolean potentialDup = liveContents != null && IrpBackupReader.hasPotentialDuplicate(liveContents, slot.item());
+                    if (claimed) {
+                        claimedArr.add(slot.slotId());
+                    }
+                    if (potentialDup) {
+                        dupWarnings.add(slot.slotId());
+                    }
+                    slotsArr.add(buildSlotJson(ref, slot, claimed, potentialDup));
+                }
+                root.add("slots", slotsArr);
+                root.add("duplicateWarnings", dupWarnings);
+                root.add("alreadyClaimedSlots", claimedArr);
+                sender.sendMessage(Component.text(GSON.toJson(root)));
+                return;
+            }
             String deathInfo = ref.deathReason().isBlank() ? "" : ", muerte=" + ref.deathReason();
             sender.sendMessage(prefix().append(Component.text(
                 "Respaldo IRP " + ref.backupId() + " (" + ref.formattedUtc() + ", mundo=" + ref.world() + deathInfo + "): "
@@ -478,11 +550,15 @@ public final class CompensationModule implements CommandExecutor, TabCompleter, 
             return;
         }
 
-        if (args.length < 5) {
-            sender.sendMessage(prefix().append(Component.text(
-                "Uso: /devolucion irp dar <jugador> <#|Xm|id> <slots|armadura|todo|material:X> [motivo...] [--dry-run] [--force]",
+        if (args.length < 5 || args[4].equalsIgnoreCase("--json")) {
+            sendIrpError(
+                sender,
+                jsonOutput,
+                "dar",
+                targetName,
+                "Uso: /devolucion irp dar <jugador> <#|Xm|id> <slots|armadura|todo|material:X> [motivo...] [--dry-run] [--force] [--json]",
                 NamedTextColor.YELLOW
-            )));
+            );
             return;
         }
 
@@ -496,6 +572,8 @@ public final class CompensationModule implements CommandExecutor, TabCompleter, 
                 dryRun = true;
             } else if (token.equalsIgnoreCase("--force")) {
                 force = true;
+            } else if (token.equalsIgnoreCase("--json")) {
+                jsonOutput = true;
             } else {
                 reasonParts.add(token);
             }
@@ -506,21 +584,32 @@ public final class CompensationModule implements CommandExecutor, TabCompleter, 
         try {
             selected = IrpBackupReader.selectSlots(loaded, slotSelector);
         } catch (IllegalArgumentException ex) {
-            sender.sendMessage(prefix().append(Component.text("Selector inválido: " + ex.getMessage(), NamedTextColor.RED)));
+            sendIrpError(sender, jsonOutput, "dar", targetName, "Selector inválido: " + ex.getMessage(), NamedTextColor.RED);
             return;
         }
         if (selected.isEmpty()) {
-            sender.sendMessage(prefix().append(Component.text(
+            sendIrpError(
+                sender,
+                jsonOutput,
+                "dar",
+                targetName,
                 "Ningún stack coincidió con '" + slotSelector + "' en el respaldo " + ref.backupId() + ".",
                 NamedTextColor.YELLOW
-            )));
+            );
             return;
         }
         if (selected.size() > CHEST_SIZE) {
-            sender.sendMessage(prefix().append(Component.text(
-                "Máximo " + CHEST_SIZE + " stacks por comando (seleccionados: " + selected.size() + "). Usa un selector más específico.",
-                NamedTextColor.RED
-            )));
+            String msg = "Máximo " + CHEST_SIZE + " stacks por comando (seleccionados: " + selected.size() + "). Usa un selector más específico.";
+            if (jsonOutput) {
+                JsonObject err = buildIrpJsonBase("dar", false, targetName, targetUuid, isOnline, ref);
+                err.addProperty("error", msg);
+                err.addProperty("selector", slotSelector);
+                err.addProperty("selectedCount", selected.size());
+                err.addProperty("maxStacks", CHEST_SIZE);
+                sender.sendMessage(Component.text(GSON.toJson(err)));
+            } else {
+                sender.sendMessage(prefix().append(Component.text(msg, NamedTextColor.RED)));
+            }
             return;
         }
 
@@ -528,37 +617,54 @@ public final class CompensationModule implements CommandExecutor, TabCompleter, 
         List<String> alreadyClaimed = new ArrayList<>();
         List<String> slotIds = new ArrayList<>(selected.size());
         List<ItemStack> itemsToAdd = new ArrayList<>(selected.size());
+        List<Boolean> slotClaimedFlags = new ArrayList<>(selected.size());
         for (IrpBackupReader.BackupSlot slot : selected) {
             String claimKey = ref.backupId() + "|" + slot.slotId() + "|" + slot.itemHash();
             claimKeys.add(claimKey);
             slotIds.add(slot.slotId());
             itemsToAdd.add(slot.item().clone());
-            if (!force) {
-                try {
-                    if (store.hasIrpClaim(claimKey)) {
-                        alreadyClaimed.add(slot.slotId());
-                    }
-                } catch (IOException ex) {
-                    sender.sendMessage(prefix().append(Component.text("Error verificando auditoría IRP: " + ex.getMessage(), NamedTextColor.RED)));
-                    return;
-                }
+            boolean claimed;
+            try {
+                claimed = store.hasIrpClaim(claimKey);
+            } catch (IOException ex) {
+                sendIrpError(sender, jsonOutput, "dar", targetName, "Error verificando auditoría IRP: " + ex.getMessage(), NamedTextColor.RED);
+                return;
+            }
+            slotClaimedFlags.add(claimed);
+            if (!force && claimed) {
+                alreadyClaimed.add(slot.slotId());
             }
         }
 
         if (!alreadyClaimed.isEmpty()) {
-            sender.sendMessage(prefix().append(Component.text(
-                "El/los slot(s) " + String.join(", ", alreadyClaimed) + " del respaldo " + ref.backupId()
-                    + " ya fueron devueltos anteriormente. Usa --force si necesitas repetirlos.",
-                NamedTextColor.RED
-            )));
+            String msg = "El/los slot(s) " + String.join(", ", alreadyClaimed) + " del respaldo " + ref.backupId()
+                + " ya fueron devueltos anteriormente. Usa --force si necesitas repetirlos.";
+            if (jsonOutput) {
+                JsonObject err = buildIrpJsonBase("dar", false, targetName, targetUuid, isOnline, ref);
+                err.addProperty("error", msg);
+                err.addProperty("selector", slotSelector);
+                err.addProperty("dryRun", dryRun);
+                err.addProperty("force", force);
+                JsonArray claimedArr = new JsonArray();
+                for (String s : alreadyClaimed) {
+                    claimedArr.add(s);
+                }
+                err.add("alreadyClaimedSlots", claimedArr);
+                sender.sendMessage(Component.text(GSON.toJson(err)));
+            } else {
+                sender.sendMessage(prefix().append(Component.text(msg, NamedTextColor.RED)));
+            }
             return;
         }
 
-        Player online = Bukkit.getPlayer(targetUuid);
-        if (online != null && online.isOnline()) {
-            ItemStack[] liveContents = online.getInventory().getContents();
-            for (IrpBackupReader.BackupSlot slot : selected) {
-                if (IrpBackupReader.hasPotentialDuplicate(liveContents, slot.item())) {
+        List<String> duplicateSlots = new ArrayList<>();
+        List<Boolean> slotDupFlags = new ArrayList<>(selected.size());
+        for (IrpBackupReader.BackupSlot slot : selected) {
+            boolean potentialDup = liveContents != null && IrpBackupReader.hasPotentialDuplicate(liveContents, slot.item());
+            slotDupFlags.add(potentialDup);
+            if (potentialDup) {
+                duplicateSlots.add(slot.slotId());
+                if (!jsonOutput) {
                     sender.sendMessage(prefix().append(Component.text(
                         "Advertencia posible duplicado: " + online.getName() + " ya tiene en su inventario actual un ítem similar a ["
                             + slot.slotId() + "] " + IrpBackupReader.describeItem(slot.item()) + ".",
@@ -568,7 +674,16 @@ public final class CompensationModule implements CommandExecutor, TabCompleter, 
             }
         }
 
+        String key = CompensationStore.keyForUuid(targetUuid);
         if (dryRun) {
+            if (jsonOutput) {
+                JsonObject root = buildIrpDarJson(
+                    targetName, targetUuid, isOnline, ref, slotSelector, reason,
+                    true, force, key, 0, selected, slotClaimedFlags, slotDupFlags, duplicateSlots
+                );
+                sender.sendMessage(Component.text(GSON.toJson(root)));
+                return;
+            }
             sender.sendMessage(prefix().append(Component.text(
                 "[DRY-RUN] Se añadirían " + selected.size() + " stack(s) al Cofre de " + targetName
                     + " desde " + ref.backupId() + " (" + ref.formattedUtc() + "):",
@@ -580,15 +695,18 @@ public final class CompensationModule implements CommandExecutor, TabCompleter, 
             return;
         }
 
-        if (online != null && openSessions.contains(online.getUniqueId())) {
-            sender.sendMessage(prefix().append(Component.text(
+        if (isOnline && openSessions.contains(online.getUniqueId())) {
+            sendIrpError(
+                sender,
+                jsonOutput,
+                "dar",
+                targetName,
                 online.getName() + " tiene abierto su Cofre de Devoluciones ahora mismo. Espera a que lo cierre y reintenta.",
                 NamedTextColor.YELLOW
-            )));
+            );
             return;
         }
 
-        String key = CompensationStore.keyForUuid(targetUuid);
         try {
             store.addIrpItems(
                 key,
@@ -600,17 +718,156 @@ public final class CompensationModule implements CommandExecutor, TabCompleter, 
                 reason,
                 itemsToAdd
             );
-            sender.sendMessage(prefix().append(Component.text(
-                "Cargados " + itemsToAdd.size() + " stack(s) desde respaldo IRP " + ref.backupId()
-                    + " en el Cofre de " + targetName + " (" + key + ").",
-                NamedTextColor.GREEN
-            )));
-            if (online != null && online.isOnline()) {
+            if (jsonOutput) {
+                JsonObject root = buildIrpDarJson(
+                    targetName, targetUuid, isOnline, ref, slotSelector, reason,
+                    false, force, key, itemsToAdd.size(), selected, slotClaimedFlags, slotDupFlags, duplicateSlots
+                );
+                sender.sendMessage(Component.text(GSON.toJson(root)));
+            } else {
+                sender.sendMessage(prefix().append(Component.text(
+                    "Cargados " + itemsToAdd.size() + " stack(s) desde respaldo IRP " + ref.backupId()
+                        + " en el Cofre de " + targetName + " (" + key + ").",
+                    NamedTextColor.GREEN
+                )));
+            }
+            if (isOnline) {
                 notifyPlayerPending(online, store.loadItems(key).size());
             }
         } catch (IOException ex) {
-            sender.sendMessage(prefix().append(Component.text("Error guardando devolución IRP: " + ex.getMessage(), NamedTextColor.RED)));
+            sendIrpError(sender, jsonOutput, "dar", targetName, "Error guardando devolución IRP: " + ex.getMessage(), NamedTextColor.RED);
         }
+    }
+
+    private void sendIrpError(
+        @Nonnull CommandSender sender,
+        boolean jsonOutput,
+        @Nonnull String action,
+        @Nonnull String targetName,
+        @Nonnull String message,
+        @Nonnull NamedTextColor color
+    ) {
+        if (jsonOutput) {
+            JsonObject err = new JsonObject();
+            err.addProperty("schema", IRP_JSON_SCHEMA);
+            err.addProperty("ok", false);
+            err.addProperty("action", action);
+            if (!targetName.isEmpty()) {
+                err.addProperty("player", targetName);
+            }
+            err.addProperty("error", message);
+            sender.sendMessage(Component.text(GSON.toJson(err)));
+            return;
+        }
+        sender.sendMessage(prefix().append(Component.text(message, color)));
+    }
+
+    @Nonnull
+    private static JsonObject buildIrpJsonBase(
+        @Nonnull String action,
+        boolean ok,
+        @Nonnull String targetName,
+        @Nonnull UUID targetUuid,
+        boolean online,
+        @Nonnull IrpBackupReader.BackupRef ref
+    ) {
+        JsonObject root = new JsonObject();
+        root.addProperty("schema", IRP_JSON_SCHEMA);
+        root.addProperty("ok", ok);
+        root.addProperty("action", action);
+        root.addProperty("player", targetName);
+        root.addProperty("playerUuid", targetUuid.toString());
+        root.addProperty("online", online);
+
+        JsonObject backup = new JsonObject();
+        backup.addProperty("id", ref.backupId());
+        backup.addProperty("type", ref.type().name());
+        backup.addProperty("timestamp", ref.timestamp());
+        backup.addProperty("utc", ref.formattedUtc());
+        backup.addProperty("world", ref.world());
+        backup.addProperty("deathReason", ref.deathReason());
+        root.add("backup", backup);
+        return root;
+    }
+
+    @Nonnull
+    private static JsonObject buildSlotJson(
+        @Nonnull IrpBackupReader.BackupRef ref,
+        @Nonnull IrpBackupReader.BackupSlot slot,
+        boolean alreadyClaimed,
+        boolean potentialDuplicate
+    ) {
+        ItemStack item = slot.item();
+        JsonObject obj = new JsonObject();
+        obj.addProperty("slotId", slot.slotId());
+        obj.addProperty("armour", slot.armour());
+        obj.addProperty("index", slot.index());
+        obj.addProperty("material", item.getType().name());
+        obj.addProperty("amount", item.getAmount());
+        obj.addProperty("displayName", IrpBackupReader.extractDisplayName(item));
+        String sfId = IrpBackupReader.extractSlimefunId(item);
+        if (sfId != null) {
+            obj.addProperty("slimefunId", sfId);
+        } else {
+            obj.add("slimefunId", JsonNull.INSTANCE);
+        }
+        String tinker = IrpBackupReader.extractTinkerSummary(item);
+        if (tinker != null) {
+            obj.addProperty("tinkerSummary", tinker);
+        } else {
+            obj.add("tinkerSummary", JsonNull.INSTANCE);
+        }
+        obj.addProperty("itemHash", slot.itemHash());
+        obj.addProperty("claimKey", ref.backupId() + "|" + slot.slotId() + "|" + slot.itemHash());
+        obj.addProperty("alreadyClaimed", alreadyClaimed);
+        obj.addProperty("potentialDuplicate", potentialDuplicate);
+        return obj;
+    }
+
+    @Nonnull
+    private static JsonObject buildIrpDarJson(
+        @Nonnull String targetName,
+        @Nonnull UUID targetUuid,
+        boolean isOnline,
+        @Nonnull IrpBackupReader.BackupRef ref,
+        @Nonnull String selector,
+        @Nonnull String reason,
+        boolean dryRun,
+        boolean force,
+        @Nonnull String chestKey,
+        int addedCount,
+        @Nonnull List<IrpBackupReader.BackupSlot> selected,
+        @Nonnull List<Boolean> slotClaimedFlags,
+        @Nonnull List<Boolean> slotDupFlags,
+        @Nonnull List<String> duplicateSlots
+    ) {
+        JsonObject root = buildIrpJsonBase("dar", true, targetName, targetUuid, isOnline, ref);
+        root.addProperty("dryRun", dryRun);
+        root.addProperty("force", force);
+        root.addProperty("selector", selector);
+        root.addProperty("reason", reason);
+        root.addProperty("chestKey", chestKey);
+        root.addProperty("addedCount", addedCount);
+
+        JsonArray slotsArr = new JsonArray();
+        JsonArray claimedArr = new JsonArray();
+        for (int i = 0; i < selected.size(); i++) {
+            IrpBackupReader.BackupSlot slot = selected.get(i);
+            boolean claimed = slotClaimedFlags.get(i);
+            boolean dup = slotDupFlags.get(i);
+            if (claimed) {
+                claimedArr.add(slot.slotId());
+            }
+            slotsArr.add(buildSlotJson(ref, slot, claimed, dup));
+        }
+        JsonArray dupArr = new JsonArray();
+        for (String s : duplicateSlots) {
+            dupArr.add(s);
+        }
+        root.add("slots", slotsArr);
+        root.add("duplicateWarnings", dupArr);
+        root.add("alreadyClaimedSlots", claimedArr);
+        return root;
     }
 
     private UUID resolveTargetUuid(@Nonnull String targetName) {
@@ -779,8 +1036,14 @@ public final class CompensationModule implements CommandExecutor, TabCompleter, 
             if (args.length == 4) {
                 return filterPrefix(List.of("1", "2", "3", "latest", "15m", "30m", "1h"), args[3]);
             }
+            if (args.length == 5 && args[1].equalsIgnoreCase("ver")) {
+                return filterPrefix(List.of("--json"), args[4]);
+            }
             if (args.length == 5 && args[1].equalsIgnoreCase("dar")) {
                 return filterPrefix(List.of("armadura", "todo", "material:", "A0", "A1", "A2", "A3"), args[4]);
+            }
+            if (args.length >= 6 && args[1].equalsIgnoreCase("dar")) {
+                return filterPrefix(List.of("--dry-run", "--force", "--json"), args[args.length - 1]);
             }
             return Collections.emptyList();
         }
