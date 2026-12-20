@@ -31,6 +31,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 
 import javax.annotation.Nonnull;
 import java.io.IOException;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -54,11 +55,24 @@ public final class CompensationModule implements CommandExecutor, TabCompleter, 
 
     private final JavaPlugin plugin;
     private final CompensationStore store;
+    private final IrpBackupReader irpReader;
     private final Set<UUID> openSessions = ConcurrentHashMap.newKeySet();
 
     public CompensationModule(@Nonnull JavaPlugin plugin) {
+        this(plugin, plugin.getDataFolder().toPath(), defaultIrpBackupsRoot(plugin));
+    }
+
+    CompensationModule(@Nonnull JavaPlugin plugin, @Nonnull Path dataFolder, @Nonnull Path irpBackupsRoot) {
         this.plugin = plugin;
-        this.store = new CompensationStore(plugin.getDataFolder().toPath());
+        this.store = new CompensationStore(dataFolder);
+        this.irpReader = new IrpBackupReader(irpBackupsRoot);
+    }
+
+    @Nonnull
+    private static Path defaultIrpBackupsRoot(@Nonnull JavaPlugin plugin) {
+        Path dataPath = plugin.getDataFolder().toPath();
+        Path pluginsDir = dataPath.getParent() != null ? dataPath.getParent() : dataPath;
+        return pluginsDir.resolve("InventoryRollbackPlus").resolve("backups");
     }
 
     public void register() {
@@ -175,6 +189,7 @@ public final class CompensationModule implements CommandExecutor, TabCompleter, 
             case "ver" -> handleAdminVer(sender, args);
             case "limpiar" -> handleAdminLimpiar(sender, args);
             case "cofre" -> handleAdminCofre(sender, args);
+            case "irp" -> handleAdminIrp(sender, args);
             default -> sendAdminHelp(sender);
         }
         return true;
@@ -405,6 +420,211 @@ public final class CompensationModule implements CommandExecutor, TabCompleter, 
         sender.sendMessage(Component.text("  /devolucion mano <jugador> [motivo]", NamedTextColor.GRAY));
         sender.sendMessage(Component.text("  /devolucion ver <jugador> | limpiar <jugador>", NamedTextColor.GRAY));
         sender.sendMessage(Component.text("  /devolucion cofre <jugador> <mundo> <x> <y> <z> <ID:CANT,...>", NamedTextColor.GRAY));
+        sender.sendMessage(Component.text("  /devolucion irp ver <jugador> <#|Xm|id>", NamedTextColor.GRAY));
+        sender.sendMessage(Component.text("  /devolucion irp dar <jugador> <#|Xm|id> <slots|armadura|todo|material:X> [motivo] [--dry-run] [--force]", NamedTextColor.GRAY));
+    }
+
+    private void handleAdminIrp(@Nonnull CommandSender sender, @Nonnull String[] args) {
+        if (args.length < 4) {
+            sender.sendMessage(prefix().append(Component.text(
+                "Uso: /devolucion irp <ver|dar> <jugador> <#|Xm|id> [slots|armadura|todo|material:X] [motivo...] [--dry-run] [--force]",
+                NamedTextColor.YELLOW
+            )));
+            return;
+        }
+        String action = args[1].toLowerCase(Locale.ROOT);
+        if (!action.equals("ver") && !action.equals("dar")) {
+            sender.sendMessage(prefix().append(Component.text("Subcomando IRP inválido: '" + args[1] + "'. Usa 'ver' o 'dar'.", NamedTextColor.RED)));
+            return;
+        }
+        String targetName = args[2];
+        String backupSelector = args[3];
+        UUID targetUuid = resolveTargetUuid(targetName);
+        if (targetUuid == null) {
+            sender.sendMessage(prefix().append(Component.text(
+                "No se encontró el UUID de '" + targetName + "' (jugador no conectado ni cacheado).",
+                NamedTextColor.RED
+            )));
+            return;
+        }
+
+        IrpBackupReader.BackupRef ref = irpReader.resolveBackup(targetUuid, backupSelector).orElse(null);
+        if (ref == null) {
+            sender.sendMessage(prefix().append(Component.text(
+                "No se encontró respaldo IRP para " + targetName + " con selector '" + backupSelector + "'.",
+                NamedTextColor.RED
+            )));
+            return;
+        }
+
+        IrpBackupReader.LoadedBackup loaded;
+        try {
+            loaded = irpReader.loadBackup(ref);
+        } catch (IOException ex) {
+            sender.sendMessage(prefix().append(Component.text("Error leyendo respaldo IRP: " + ex.getMessage(), NamedTextColor.RED)));
+            return;
+        }
+
+        if (action.equals("ver")) {
+            String deathInfo = ref.deathReason().isBlank() ? "" : ", muerte=" + ref.deathReason();
+            sender.sendMessage(prefix().append(Component.text(
+                "Respaldo IRP " + ref.backupId() + " (" + ref.formattedUtc() + ", mundo=" + ref.world() + deathInfo + "): "
+                    + loaded.slots().size() + " stack(s).",
+                NamedTextColor.AQUA
+            )));
+            for (IrpBackupReader.BackupSlot slot : loaded.slots()) {
+                sender.sendMessage(Component.text("  [" + slot.slotId() + "] " + IrpBackupReader.describeItem(slot.item()), NamedTextColor.GRAY));
+            }
+            return;
+        }
+
+        if (args.length < 5) {
+            sender.sendMessage(prefix().append(Component.text(
+                "Uso: /devolucion irp dar <jugador> <#|Xm|id> <slots|armadura|todo|material:X> [motivo...] [--dry-run] [--force]",
+                NamedTextColor.YELLOW
+            )));
+            return;
+        }
+
+        String slotSelector = args[4];
+        boolean dryRun = false;
+        boolean force = false;
+        List<String> reasonParts = new ArrayList<>();
+        for (int i = 5; i < args.length; i++) {
+            String token = args[i];
+            if (token.equalsIgnoreCase("--dry-run")) {
+                dryRun = true;
+            } else if (token.equalsIgnoreCase("--force")) {
+                force = true;
+            } else {
+                reasonParts.add(token);
+            }
+        }
+        String reason = reasonParts.isEmpty() ? "Devolución IRP " + ref.backupId() : String.join(" ", reasonParts);
+
+        List<IrpBackupReader.BackupSlot> selected;
+        try {
+            selected = IrpBackupReader.selectSlots(loaded, slotSelector);
+        } catch (IllegalArgumentException ex) {
+            sender.sendMessage(prefix().append(Component.text("Selector inválido: " + ex.getMessage(), NamedTextColor.RED)));
+            return;
+        }
+        if (selected.isEmpty()) {
+            sender.sendMessage(prefix().append(Component.text(
+                "Ningún stack coincidió con '" + slotSelector + "' en el respaldo " + ref.backupId() + ".",
+                NamedTextColor.YELLOW
+            )));
+            return;
+        }
+        if (selected.size() > CHEST_SIZE) {
+            sender.sendMessage(prefix().append(Component.text(
+                "Máximo " + CHEST_SIZE + " stacks por comando (seleccionados: " + selected.size() + "). Usa un selector más específico.",
+                NamedTextColor.RED
+            )));
+            return;
+        }
+
+        List<String> claimKeys = new ArrayList<>(selected.size());
+        List<String> alreadyClaimed = new ArrayList<>();
+        List<String> slotIds = new ArrayList<>(selected.size());
+        List<ItemStack> itemsToAdd = new ArrayList<>(selected.size());
+        for (IrpBackupReader.BackupSlot slot : selected) {
+            String claimKey = ref.backupId() + "|" + slot.slotId() + "|" + slot.itemHash();
+            claimKeys.add(claimKey);
+            slotIds.add(slot.slotId());
+            itemsToAdd.add(slot.item().clone());
+            if (!force) {
+                try {
+                    if (store.hasIrpClaim(claimKey)) {
+                        alreadyClaimed.add(slot.slotId());
+                    }
+                } catch (IOException ex) {
+                    sender.sendMessage(prefix().append(Component.text("Error verificando auditoría IRP: " + ex.getMessage(), NamedTextColor.RED)));
+                    return;
+                }
+            }
+        }
+
+        if (!alreadyClaimed.isEmpty()) {
+            sender.sendMessage(prefix().append(Component.text(
+                "El/los slot(s) " + String.join(", ", alreadyClaimed) + " del respaldo " + ref.backupId()
+                    + " ya fueron devueltos anteriormente. Usa --force si necesitas repetirlos.",
+                NamedTextColor.RED
+            )));
+            return;
+        }
+
+        Player online = Bukkit.getPlayer(targetUuid);
+        if (online != null && online.isOnline()) {
+            ItemStack[] liveContents = online.getInventory().getContents();
+            for (IrpBackupReader.BackupSlot slot : selected) {
+                if (IrpBackupReader.hasPotentialDuplicate(liveContents, slot.item())) {
+                    sender.sendMessage(prefix().append(Component.text(
+                        "Advertencia posible duplicado: " + online.getName() + " ya tiene en su inventario actual un ítem similar a ["
+                            + slot.slotId() + "] " + IrpBackupReader.describeItem(slot.item()) + ".",
+                        NamedTextColor.YELLOW
+                    )));
+                }
+            }
+        }
+
+        if (dryRun) {
+            sender.sendMessage(prefix().append(Component.text(
+                "[DRY-RUN] Se añadirían " + selected.size() + " stack(s) al Cofre de " + targetName
+                    + " desde " + ref.backupId() + " (" + ref.formattedUtc() + "):",
+                NamedTextColor.AQUA
+            )));
+            for (IrpBackupReader.BackupSlot slot : selected) {
+                sender.sendMessage(Component.text("  [" + slot.slotId() + "] " + IrpBackupReader.describeItem(slot.item()), NamedTextColor.GRAY));
+            }
+            return;
+        }
+
+        if (online != null && openSessions.contains(online.getUniqueId())) {
+            sender.sendMessage(prefix().append(Component.text(
+                online.getName() + " tiene abierto su Cofre de Devoluciones ahora mismo. Espera a que lo cierre y reintenta.",
+                NamedTextColor.YELLOW
+            )));
+            return;
+        }
+
+        String key = CompensationStore.keyForUuid(targetUuid);
+        try {
+            store.addIrpItems(
+                key,
+                targetName,
+                sender.getName(),
+                ref.backupId() + "@" + ref.formattedUtc(),
+                String.join(",", slotIds),
+                claimKeys,
+                reason,
+                itemsToAdd
+            );
+            sender.sendMessage(prefix().append(Component.text(
+                "Cargados " + itemsToAdd.size() + " stack(s) desde respaldo IRP " + ref.backupId()
+                    + " en el Cofre de " + targetName + " (" + key + ").",
+                NamedTextColor.GREEN
+            )));
+            if (online != null && online.isOnline()) {
+                notifyPlayerPending(online, store.loadItems(key).size());
+            }
+        } catch (IOException ex) {
+            sender.sendMessage(prefix().append(Component.text("Error guardando devolución IRP: " + ex.getMessage(), NamedTextColor.RED)));
+        }
+    }
+
+    private UUID resolveTargetUuid(@Nonnull String targetName) {
+        try {
+            return UUID.fromString(targetName.trim());
+        } catch (IllegalArgumentException ignored) {
+            // Not a raw UUID; resolve by player name
+        }
+        Player online = Bukkit.getPlayerExact(targetName);
+        if (online != null) {
+            return online.getUniqueId();
+        }
+        OfflinePlayer cached = Bukkit.getOfflinePlayerIfCached(targetName);
+        return cached != null ? cached.getUniqueId() : null;
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
@@ -546,7 +766,23 @@ public final class CompensationModule implements CommandExecutor, TabCompleter, 
             return Collections.emptyList();
         }
         if (args.length == 1) {
-            return filterPrefix(List.of("dar", "lote", "mano", "ver", "limpiar", "cofre"), args[0]);
+            return filterPrefix(List.of("dar", "lote", "mano", "ver", "limpiar", "cofre", "irp"), args[0]);
+        }
+        if (args[0].equalsIgnoreCase("irp")) {
+            if (args.length == 2) {
+                return filterPrefix(List.of("ver", "dar"), args[1]);
+            }
+            if (args.length == 3) {
+                List<String> players = Bukkit.getOnlinePlayers().stream().map(Player::getName).toList();
+                return filterPrefix(players, args[2]);
+            }
+            if (args.length == 4) {
+                return filterPrefix(List.of("1", "2", "3", "latest", "15m", "30m", "1h"), args[3]);
+            }
+            if (args.length == 5 && args[1].equalsIgnoreCase("dar")) {
+                return filterPrefix(List.of("armadura", "todo", "material:", "A0", "A1", "A2", "A3"), args[4]);
+            }
+            return Collections.emptyList();
         }
         if (args.length == 2) {
             List<String> players = Bukkit.getOnlinePlayers().stream().map(Player::getName).toList();

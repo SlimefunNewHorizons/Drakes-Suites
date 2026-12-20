@@ -18,6 +18,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Almacén persistente, atómico y auditable de Cofres de Devolución por Bug.
@@ -29,6 +31,7 @@ public final class CompensationStore {
         "lobby", "hub", "oneblock", "skyblock", "creative", "acid", "bskyblock"
     );
 
+    private static final Pattern TICKET_PATTERN = Pattern.compile("(?:ticket\\s*#?|#)(\\d+)", Pattern.CASE_INSENSITIVE);
     private final Path compensationsDir;
     private final Path auditLogFile;
 
@@ -74,19 +77,87 @@ public final class CompensationStore {
         @Nonnull String reason,
         @Nonnull List<ItemStack> itemsToAdd
     ) throws IOException {
-        if (itemsToAdd.isEmpty()) {
+        int added = appendItemsInternal(key, targetDisplay, actor, reason, itemsToAdd);
+        if (added > 0) {
+            appendAudit("ADD", actor, targetDisplay + " (" + key + ")", "stacks=" + added, reason);
+        }
+    }
+
+    /**
+     * Checks whether a specific IRP stack claim key (backupId|slotId|itemHash) has already
+     * been recorded in the compensation audit log.
+     */
+    public synchronized boolean hasIrpClaim(@Nonnull String irpClaimKey) throws IOException {
+        if (!Files.exists(auditLogFile)) {
+            return false;
+        }
+        String token = irpClaimKey.trim();
+        for (String line : Files.readAllLines(auditLogFile, StandardCharsets.UTF_8)) {
+            if (line.contains("IRP_ADD") && line.contains(token)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Adds stacks recovered from an IRP backup and records full IRP audit metadata
+     * (backup id/type/time, slots, ticket number if present, and idempotency keys).
+     */
+    public synchronized void addIrpItems(
+        @Nonnull String key,
+        @Nonnull String targetDisplay,
+        @Nonnull String actor,
+        @Nonnull String backupDesc,
+        @Nonnull String slotsDesc,
+        @Nonnull List<String> irpClaimKeys,
+        @Nonnull String reason,
+        @Nonnull List<ItemStack> itemsToAdd
+    ) throws IOException {
+        int added = appendItemsInternal(key, targetDisplay, actor, reason, itemsToAdd);
+        if (added == 0) {
             return;
         }
+        String ticket = extractTicketNumber(reason);
+        String details = "stacks=" + added
+            + " backup=" + sanitize(backupDesc)
+            + " slots=" + sanitize(slotsDesc)
+            + (ticket != null ? " ticket=" + ticket : "")
+            + " irp_keys=" + String.join(";", irpClaimKeys);
+        appendAudit("IRP_ADD", actor, targetDisplay + " (" + key + ")", details, reason);
+    }
+
+    private int appendItemsInternal(
+        @Nonnull String key,
+        @Nonnull String targetDisplay,
+        @Nonnull String actor,
+        @Nonnull String reason,
+        @Nonnull List<ItemStack> itemsToAdd
+    ) throws IOException {
+        if (itemsToAdd.isEmpty()) {
+            return 0;
+        }
         List<ItemStack> current = new ArrayList<>(loadItems(key));
+        int added = 0;
         for (ItemStack item : itemsToAdd) {
             if (item != null && !item.getType().isAir() && item.getAmount() > 0) {
                 current.add(item.clone());
+                added++;
             }
         }
+        if (added == 0) {
+            return 0;
+        }
         List<String> notes = new ArrayList<>(loadNotes(key));
-        notes.add("[" + Instant.now() + "] " + actor + " (+" + itemsToAdd.size() + " stacks): " + reason);
+        notes.add("[" + Instant.now() + "] " + actor + " (+" + added + " stacks): " + reason);
         saveAll(key, targetDisplay, current, notes);
-        appendAudit("ADD", actor, targetDisplay + " (" + key + ")", "stacks=" + itemsToAdd.size(), reason);
+        return added;
+    }
+
+    @Nullable
+    private static String extractTicketNumber(@Nonnull String reason) {
+        Matcher m = TICKET_PATTERN.matcher(reason);
+        return m.find() ? m.group(1) : null;
     }
 
     @Nonnull
