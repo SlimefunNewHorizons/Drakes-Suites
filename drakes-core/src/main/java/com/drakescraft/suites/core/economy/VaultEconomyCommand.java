@@ -92,7 +92,8 @@ public final class VaultEconomyCommand implements CommandExecutor, TabCompleter 
             payer.sendMessage(ChatColor.RED + "Payment failed: " + safeMsg(w.errorMessage));
             return true;
         }
-        EconomyResponse d = economy.depositPlayer(target, amount);
+        String world = walletWorld(payer.getWorld().getName());
+        EconomyResponse d = economy.depositPlayer(target, world, amount);
         if (!d.transactionSuccess()) {
             economy.depositPlayer(payer, amount);
             payer.sendMessage(ChatColor.RED + "Payment failed (refunded): " + safeMsg(d.errorMessage));
@@ -100,10 +101,11 @@ public final class VaultEconomyCommand implements CommandExecutor, TabCompleter 
         }
         String targetName = target.getName() != null ? target.getName() : args[0];
         String formatted = economy.format(amount);
-        payer.sendMessage(ChatColor.GREEN + "Sent " + ChatColor.GOLD + formatted + ChatColor.GREEN + " to " + targetName + ".");
+        payer.sendMessage(ChatColor.GREEN + "Sent " + ChatColor.GOLD + formatted + ChatColor.GREEN + " to " + targetName
+                + "'s " + ModeResolver.resolve(world) + " wallet.");
         if (target.isOnline() && target.getPlayer() != null) {
             target.getPlayer().sendMessage(ChatColor.GREEN + "Received " + ChatColor.GOLD + formatted
-                    + ChatColor.GREEN + " from " + payer.getName() + ".");
+                    + ChatColor.GREEN + " from " + payer.getName() + " in your " + ModeResolver.resolve(world) + " wallet.");
         }
         return true;
     }
@@ -146,6 +148,14 @@ public final class VaultEconomyCommand implements CommandExecutor, TabCompleter 
         }
         sender.sendMessage(ChatColor.GREEN + "Updated " + name + " balance to " + ChatColor.GOLD + economy.format(res.balance) + ".");
         return true;
+    }
+
+    /**
+     * World whose wallet a payment stays in. Without it the money would land in the mode the
+     * receiver is playing. EliteMobs worlds have no wallet and are only entered from Survival.
+     */
+    static String walletWorld(String payerWorld) {
+        return payerWorld.startsWith("em_") ? "world" : payerWorld;
     }
 
     /** Applies an exact target balance using Vault deposit/withdraw deltas. */

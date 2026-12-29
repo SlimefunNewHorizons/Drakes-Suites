@@ -24,6 +24,12 @@ class VaultEconomyCommandTest {
     }
 
     @Test
+    void paymentsStayInThePayersMode() {
+        assertEquals("clasico_nether", VaultEconomyCommand.walletWorld("clasico_nether"));
+        assertEquals("world", VaultEconomyCommand.walletWorld("em_adventurers_guild"));
+    }
+
+    @Test
     void applySetAdjustsBalanceViaDelta() {
         AtomicReference<Double> bal = new AtomicReference<>(100.0D);
         Economy fake = (Economy) Proxy.newProxyInstance(
