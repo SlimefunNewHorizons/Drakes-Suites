@@ -8,6 +8,7 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
 import org.bukkit.Bukkit;
+import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.OfflinePlayer;
@@ -127,6 +128,13 @@ public final class CompensationModule implements CommandExecutor, TabCompleter, 
         if (!CompensationStore.isWorldAllowed(worldName)) {
             player.sendMessage(prefix().append(Component.text(
                 "No puedes abrir tu Cofre de Devoluciones en '" + worldName + "'. Ve a Survival (mundo principal) y usa /reclamar.",
+                NamedTextColor.RED
+            )));
+            return true;
+        }
+        if (player.getGameMode() != GameMode.SURVIVAL) {
+            player.sendMessage(prefix().append(Component.text(
+                "Solo puedes abrir tu Cofre de Devoluciones en modo Supervivencia.",
                 NamedTextColor.RED
             )));
             return true;

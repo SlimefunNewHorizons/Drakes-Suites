@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import net.kyori.adventure.text.Component;
+import org.bukkit.GameMode;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.command.Command;
@@ -324,6 +325,44 @@ class IrpBackupCompensationTest {
             JsonObject badIdJson = JsonParser.parseString(lastMessages(console).trim()).getAsJsonObject();
             assertFalse(badIdJson.get("ok").getAsBoolean());
             assertTrue(badIdJson.get("error").getAsString().contains("No se encontró respaldo IRP"));
+        } finally {
+            MockBukkit.unmock();
+        }
+    }
+
+    @Test
+    void reclamarRejectsNonSurvivalGameMode(@TempDir Path tempDir) throws Exception {
+        ServerMock server = MockBukkit.mock();
+        try {
+            JavaPlugin plugin = MockBukkit.createMockPlugin();
+            Path dataDir = tempDir.resolve("drakes-server");
+            Path backupsDir = tempDir.resolve("irp-backups");
+            CompensationStore store = new CompensationStore(dataDir);
+            CompensationModule module = new CompensationModule(plugin, dataDir, backupsDir);
+
+            PlayerMock player = server.addPlayer("ModeCheckPlayer");
+            store.addItems(
+                CompensationStore.keyForUuid(player.getUniqueId()),
+                "ModeCheckPlayer",
+                "CONSOLE",
+                "Ticket #761",
+                List.of(new ItemStack(Material.DIAMOND, 2))
+            );
+
+            Command claimCmd = new Command("reclamar") {
+                @Override
+                public boolean execute(org.bukkit.command.CommandSender sender, String label, String[] args) {
+                    return true;
+                }
+            };
+
+            player.setGameMode(GameMode.CREATIVE);
+            assertTrue(module.onCommand(player, claimCmd, "reclamar", new String[0]));
+            assertTrue(player.getOpenInventory().getTopInventory() == null || !(player.getOpenInventory().getTopInventory().getHolder() instanceof CompensationChestHolder));
+
+            player.setGameMode(GameMode.SURVIVAL);
+            assertTrue(module.onCommand(player, claimCmd, "reclamar", new String[0]));
+            assertTrue(player.getOpenInventory().getTopInventory().getHolder() instanceof CompensationChestHolder);
         } finally {
             MockBukkit.unmock();
         }
